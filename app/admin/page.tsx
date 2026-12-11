@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { adminGetAnalytics } from "@/lib/api";
 import { AnalyticsResponse } from "@/types";
+import { PixelOverviewCard } from "@/components/admin/PixelOverviewCard";
 
 export default function AdminDashboardPage() {
   const [range, setRange] = useState("7days");
@@ -200,6 +201,9 @@ export default function AdminDashboardPage() {
               </div>
             </div>
           </div>
+
+          {/* Meta Pixel overview */}
+          <PixelOverviewCard />
 
           {/* Category-wise Breakdown Section */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

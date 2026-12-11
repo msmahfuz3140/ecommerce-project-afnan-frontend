@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { promises as fs } from "fs";
 import path from "path";
+import { verifyAdminRequest } from "@/lib/server/pixelStore";
 
 const LIVE_BACKEND_API = "https://ecommerce-project-afnan-backend.vercel.app/api";
+const BACKEND_API = (process.env.NEXT_PUBLIC_API_URL || LIVE_BACKEND_API).replace(/\/$/, "");
+const DEFAULT_PIXEL_ID = "1689586256235575";
 const DATA_FILE = path.join(process.cwd(), ".data", "pixel-config.json");
 
 export interface PixelConfigPayload {
@@ -45,10 +48,10 @@ async function writeLocalConfig(config: PixelConfigPayload): Promise<void> {
 }
 
 export async function GET() {
-  // 1. Try remote backend first
+  // 1. Try remote backend first (durable, shared across deployments)
   try {
-    const res = await fetch(`${LIVE_BACKEND_API}/settings/pixel`, {
-      next: { revalidate: 60, tags: ["pixel"] },
+    const res = await fetch(`${BACKEND_API}/settings/pixel`, {
+      next: { revalidate: 30, tags: ["pixel"] },
     });
     if (res.ok) {
       const data = await res.json();
@@ -61,10 +64,10 @@ export async function GET() {
         };
         memoryPixelConfig = normalized;
         return NextResponse.json(
-          { success: true, pixelSettings: normalized },
+          { success: true, source: "backend", pixelSettings: normalized },
           {
             headers: {
-              "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+              "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
             },
           }
         );
@@ -74,23 +77,24 @@ export async function GET() {
     // Fall back to local/env config
   }
 
-  // 2. Local persisted config or env fallback
+  // 2. Local persisted config or env/default fallback
   const local = await readLocalConfig();
   if (local) {
     return NextResponse.json(
-      { success: true, pixelSettings: local },
+      { success: true, source: "local", pixelSettings: local },
       {
         headers: {
-          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
         },
       }
     );
   }
 
-  const envPixelId = (process.env.NEXT_PUBLIC_META_PIXEL_ID || "").trim();
+  const envPixelId = (process.env.NEXT_PUBLIC_META_PIXEL_ID || DEFAULT_PIXEL_ID).trim();
   return NextResponse.json(
     {
       success: true,
+      source: "env",
       pixelSettings: {
         pixelId: envPixelId,
         enabled: Boolean(envPixelId),
@@ -99,7 +103,7 @@ export async function GET() {
     },
     {
       headers: {
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
       },
     }
   );
@@ -107,6 +111,15 @@ export async function GET() {
 
 export async function PUT(request: NextRequest) {
   try {
+    // Admin-only: never allow anonymous visitors to change tracking settings.
+    const isAdmin = await verifyAdminRequest(request);
+    if (!isAdmin) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized: admin access required." },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
     const pixelId = String(body?.pixelId || "").replace(/\s+/g, "").trim();
     const enabled = Boolean(body?.enabled);
@@ -131,25 +144,37 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const updatedConfig: PixelConfigPayload = {
+    let updatedConfig: PixelConfigPayload = {
       pixelId,
       enabled,
       updatedAt: new Date().toISOString(),
     };
 
-    // Sync to remote backend if endpoint exists
+    // Sync to the backend database first (primary source of truth).
     const authHeader = request.headers.get("authorization");
     try {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (authHeader) headers["Authorization"] = authHeader;
 
-      await fetch(`${LIVE_BACKEND_API}/settings/pixel`, {
+      const remote = await fetch(`${BACKEND_API}/settings/pixel`, {
         method: "PUT",
         headers,
-        body: JSON.stringify(updatedConfig),
+        body: JSON.stringify({ pixelId, enabled }),
+        cache: "no-store",
       });
+
+      if (remote.ok) {
+        const remoteData = await remote.json().catch(() => null);
+        if (remoteData?.pixelSettings) {
+          updatedConfig = {
+            pixelId: String(remoteData.pixelSettings.pixelId || pixelId),
+            enabled: Boolean(remoteData.pixelSettings.enabled),
+            updatedAt: remoteData.pixelSettings.updatedAt || new Date().toISOString(),
+          };
+        }
+      }
     } catch {
-      // Remote backend may not have /settings/pixel yet; local persistence still succeeds
+      // Remote backend may be briefly unavailable; local persistence still succeeds.
     }
 
     await writeLocalConfig(updatedConfig);
@@ -164,13 +189,16 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({
       success: true,
       message: enabled
-        ? "Meta Pixel সফলভাবে সেভ ও সক্রিয় করা হয়েছে!"
-        : "Meta Pixel সেটিংস সংরক্ষণ করা হয়েছে (নিষ্ক্রিয় অবস্থায়)।",
+        ? "Meta Pixel সফলভাবে সেভ ও সক্রিয় করা হয়েছে!"
+        : "Meta Pixel সেটিংস সংরক্ষণ করা হয়েছে (নিষ্ক্রিয় অবস্থায়)।",
       pixelSettings: updatedConfig,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     return NextResponse.json(
-      { success: false, message: error?.message || "Failed to save Pixel settings" },
+      {
+        success: false,
+        message: error instanceof Error ? error.message : "Failed to save Pixel settings",
+      },
       { status: 500 }
     );
   }

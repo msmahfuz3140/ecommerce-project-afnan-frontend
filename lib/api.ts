@@ -6,8 +6,10 @@ import {
   createMockOrderRecord,
   trackMockOrders,
 } from "./mockData";
+import type { PixelAnalyticsResponse } from "@/types";
 
 export const LIVE_BACKEND_API = "https://ecommerce-project-afnan-backend.vercel.app/api";
+export const DEFAULT_META_PIXEL_ID = "1689586256235575";
 
 export const getApiBaseUrl = (): string => {
   const envUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
@@ -844,7 +846,7 @@ export const fetchPixelSettings = async (forceRefresh = false): Promise<MetaPixe
         }
       }
 
-      return { pixelId: "", enabled: false };
+      return { pixelId: DEFAULT_META_PIXEL_ID, enabled: true };
     },
     { forceRefresh, ttlMs: 60_000 }
   );
@@ -871,4 +873,72 @@ export const adminUpdatePixelSettings = async (settings: MetaPixelSettings) => {
     invalidateStorefrontCache([], ["pixel"]);
   }
   return data;
+};
+
+const emptyPixelAnalytics = (
+  range: string,
+  message?: string
+): PixelAnalyticsResponse => ({
+  success: false,
+  message,
+  range,
+  startDate: new Date().toISOString(),
+  endDate: new Date().toISOString(),
+  tracking: {
+    pixelId: DEFAULT_META_PIXEL_ID,
+    enabled: true,
+    updatedAt: null,
+    lastEventAt: null,
+    eventsLast24h: 0,
+    status: "idle",
+  },
+  summary: {
+    pageViews: 0,
+    uniqueVisitors: 0,
+    sessions: 0,
+    viewContent: 0,
+    addToCart: 0,
+    initiateCheckout: 0,
+    purchase: 0,
+    purchaseValue: 0,
+    eventsTotal: 0,
+    conversionRate: 0,
+  },
+  daily: [],
+  trafficSources: [],
+  topPages: [],
+  recentEvents: [],
+});
+
+/** Admin-only Meta Pixel analytics (PageViews, visitors, traffic sources, conversions). */
+export const adminGetPixelAnalytics = async (
+  range: string = "7days",
+  startDate?: string,
+  endDate?: string
+): Promise<PixelAnalyticsResponse> => {
+  const query = new URLSearchParams();
+  query.set("range", range);
+  if (startDate) query.set("startDate", startDate);
+  if (endDate) query.set("endDate", endDate);
+
+  try {
+    const res = await fetch(`/api/pixel/analytics?${query.toString()}`, {
+      headers: authHeaders(),
+      cache: "no-store",
+    });
+    const data = await safeParseJson(res);
+
+    if (res.status === 401) {
+      return emptyPixelAnalytics(range, "সেশন শেষ হয়েছে। অনুগ্রহ করে পুনরায় অ্যাডমিন লগইন করুন।");
+    }
+    if (res.ok && data?.success) {
+      return data as PixelAnalyticsResponse;
+    }
+    return emptyPixelAnalytics(range, data?.message || "পিক্সেল অ্যানালিটিক্স লোড করা যায়নি।");
+  } catch (error: unknown) {
+    return emptyPixelAnalytics(
+      range,
+      error instanceof Error ? error.message : "সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।"
+    );
+  }
 };

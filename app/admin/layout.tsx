@@ -17,6 +17,7 @@ import {
   User,
   ShieldCheck,
   KeyRound,
+  Activity,
 } from "lucide-react";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -81,6 +82,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       subName: "Orders & Pending List",
       href: "/admin/orders",
       icon: Package,
+    },
+    {
+      name: "পিক্সেল অ্যানালিটিক্স",
+      subName: "Traffic, Visitors & Conversions",
+      href: "/admin/analytics",
+      icon: Activity,
     },
     {
       name: "পণ্য তালিকা ও যুক্তকরণ",

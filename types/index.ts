@@ -114,3 +114,67 @@ export interface AnalyticsResponse {
     totalProfit: number;
   }>;
 }
+
+export interface PixelAnalyticsSummary {
+  pageViews: number;
+  uniqueVisitors: number;
+  sessions: number;
+  viewContent: number;
+  addToCart: number;
+  initiateCheckout: number;
+  purchase: number;
+  purchaseValue: number;
+  eventsTotal: number;
+  conversionRate: number;
+}
+
+export interface PixelAnalyticsDay {
+  date: string;
+  pageViews: number;
+  visitors: number;
+  viewContent: number;
+  addToCart: number;
+  initiateCheckout: number;
+  purchases: number;
+  purchaseValue: number;
+}
+
+export interface PixelAnalyticsResponse {
+  success: boolean;
+  message?: string;
+  range: string;
+  startDate: string;
+  endDate: string;
+  tracking: {
+    pixelId: string;
+    enabled: boolean;
+    updatedAt?: string | null;
+    lastEventAt: string | null;
+    eventsLast24h: number;
+    status: "active" | "idle" | "disabled";
+  };
+  summary: PixelAnalyticsSummary;
+  daily: PixelAnalyticsDay[];
+  trafficSources: Array<{
+    source: string;
+    medium: string;
+    visitors: number;
+    pageViews: number;
+    purchases: number;
+  }>;
+  topPages: Array<{
+    path: string;
+    pageViews: number;
+    visitors: number;
+  }>;
+  recentEvents: Array<{
+    eventName: string;
+    path: string;
+    source: string;
+    medium: string;
+    value: number;
+    orderId: string;
+    visitorId: string;
+    createdAt: string;
+  }>;
+}
