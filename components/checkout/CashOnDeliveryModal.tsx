@@ -18,6 +18,7 @@ import { useCart } from "@/context/CartContext";
 import { createOrder, fetchDeliverySettings } from "@/lib/api";
 import { WhatsAppIcon, WHATSAPP_NUMBER } from "@/components/ui/WhatsAppButton";
 import { getOptimizedCloudinaryUrl } from "@/lib/imageOptimizer";
+import { trackInitiateCheckout, trackPurchase } from "@/lib/metaPixel";
 
 export const CashOnDeliveryModal: React.FC = () => {
   const {
@@ -53,7 +54,16 @@ export const CashOnDeliveryModal: React.FC = () => {
   const [placedOrder, setPlacedOrder] = useState<any | null>(null);
   const [copiedOrderId, setCopiedOrderId] = useState(false);
 
+  const trackedCheckoutRef = React.useRef(false);
   useEffect(() => {
+    if (!isCheckoutOpen) {
+      trackedCheckoutRef.current = false;
+      return;
+    }
+    if (checkoutItems.length > 0 && !placedOrder && !trackedCheckoutRef.current) {
+      trackedCheckoutRef.current = true;
+      trackInitiateCheckout(checkoutItems, subtotal + deliveryCharge);
+    }
     fetchDeliverySettings().then((res) => {
       if (res) {
         setRates(res);
@@ -66,7 +76,7 @@ export const CashOnDeliveryModal: React.FC = () => {
         }
       }
     });
-  }, []);
+  }, [isCheckoutOpen]);
 
   if (!isCheckoutOpen) return null;
 
@@ -140,6 +150,7 @@ export const CashOnDeliveryModal: React.FC = () => {
       const res = await createOrder(payload);
 
       if (res.success && res.order) {
+        trackPurchase(res.order);
         setPlacedOrder(res.order);
         if (!directCheckoutItem) {
           clearCart();

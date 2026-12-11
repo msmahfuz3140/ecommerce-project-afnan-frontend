@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { Product } from "@/types";
 
 import { Toast } from "@/components/ui/Toast";
+import { trackAddToCart } from "@/lib/metaPixel";
 
 export interface CartItem {
   product: Product;
@@ -116,6 +117,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // DO NOT open slider automatically as requested!
     // Instead show friendly Toast notification:
+    trackAddToCart(product, quantity);
     showCartToast(product, quantity);
   };
 

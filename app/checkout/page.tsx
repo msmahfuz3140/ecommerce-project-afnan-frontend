@@ -28,6 +28,7 @@ import { createOrder, fetchProduct, fetchDeliverySettings } from "@/lib/api";
 import { Product } from "@/types";
 import { WhatsAppIcon } from "@/components/ui/WhatsAppButton";
 import { getOptimizedCloudinaryUrl } from "@/lib/imageOptimizer";
+import { trackInitiateCheckout, trackPurchase } from "@/lib/metaPixel";
 
 function CheckoutContent() {
   const router = useRouter();
@@ -185,6 +186,15 @@ function CheckoutContent() {
   );
   const totalAmount = subtotal + (items.length > 0 ? deliveryCharge : 0);
 
+  // Track Meta Pixel InitiateCheckout once items are ready
+  const checkoutTrackedRef = React.useRef(false);
+  useEffect(() => {
+    if (!loadingInitial && items.length > 0 && !placedOrder && !checkoutTrackedRef.current) {
+      checkoutTrackedRef.current = true;
+      trackInitiateCheckout(items, subtotal + deliveryCharge);
+    }
+  }, [loadingInitial, items.length, placedOrder]);
+
   // Submit Order
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,6 +235,7 @@ function CheckoutContent() {
       const res = await createOrder(payload);
 
       if (res.success && res.order) {
+        trackPurchase(res.order);
         setPlacedOrder(res.order);
         if (isDirectBuy) {
           closeDirectCheckout();

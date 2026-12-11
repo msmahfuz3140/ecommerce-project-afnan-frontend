@@ -3,7 +3,7 @@ import { trackMockOrders } from "@/lib/mockData";
 
 export async function GET(
   request: NextRequest,
-  context: { params: Promise<{ query: string }> | { query: string } }
+  context: { params: Promise<{ query: string }> }
 ) {
   try {
     const resolvedParams = await context.params;

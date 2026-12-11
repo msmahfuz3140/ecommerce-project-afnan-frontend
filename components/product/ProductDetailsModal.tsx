@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { X, Zap, ShoppingCart, ShieldCheck, Truck, RotateCcw, ChevronDown, ChevronUp } from "lucide-react";
@@ -8,6 +8,7 @@ import { Product } from "@/types";
 import { useCart } from "@/context/CartContext";
 import { WhatsAppIcon, getWhatsAppUrl, WHATSAPP_NUMBER } from "@/components/ui/WhatsAppButton";
 import { getOptimizedCloudinaryUrl } from "@/lib/imageOptimizer";
+import { trackViewContent } from "@/lib/metaPixel";
 
 interface ProductDetailsModalProps {
   product: Product | null;
@@ -32,6 +33,12 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [showFullDesc, setShowFullDesc] = useState(false);
+
+  useEffect(() => {
+    if (product) {
+      trackViewContent(product);
+    }
+  }, [product?._id]);
 
   if (!product) return null;
 

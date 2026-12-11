@@ -21,9 +21,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
   const { addToCart, openDirectCheckout } = useCart();
   const productUrl = `/product/${product.slug || product._id}`;
   const cardRef = useRef<HTMLDivElement>(null);
-  const [isRevealed, setIsRevealed] = useState(false);
+  const isAboveFold = index < 4;
+  const [isRevealed, setIsRevealed] = useState(isAboveFold);
 
   useEffect(() => {
+    if (isAboveFold) {
+      setIsRevealed(true);
+      return;
+    }
     const el = cardRef.current;
     if (!el) return;
 
@@ -124,10 +129,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
         className="relative w-full pt-[95%] bg-slate-50 cursor-pointer overflow-hidden block"
       >
         <Image
-          src={getOptimizedCloudinaryUrl(product.images[0]) || "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&q=80"}
+          src={getOptimizedCloudinaryUrl(product.images[0], 500) || "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&q=80"}
           alt={product.name}
           fill
-          loading="lazy"
+          priority={index < 2}
+          loading={isAboveFold ? "eager" : "lazy"}
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
           className="object-cover p-2 rounded-2xl"
         />

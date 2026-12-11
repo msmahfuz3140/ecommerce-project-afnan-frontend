@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/context/CartContext";
 import { FloatingWhatsAppButton } from "@/components/ui/WhatsAppButton";
+import { MetaPixelProvider } from "@/components/analytics/MetaPixelProvider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -50,6 +51,7 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-slate-50 text-slate-900 selection:bg-rose-500 selection:text-white">
         <CartProvider>
+          <MetaPixelProvider />
           {children}
           <FloatingWhatsAppButton />
         </CartProvider>

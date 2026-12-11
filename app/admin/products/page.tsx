@@ -33,7 +33,7 @@ import { compressImageFile, getOptimizedCloudinaryUrl } from "@/lib/imageOptimiz
 import { Product } from "@/types";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 
-export const ADMIN_CATEGORIES = [
+const ADMIN_CATEGORIES = [
   { id: "mens-fashion", label: "👔 Men's Fashion (পুরুষদের ফ্যাশন)" },
   { id: "womens-fashion", label: "👗 Women's Fashion (মহিলাদের ফ্যাশন)" },
   { id: "home-lifestyle", label: "🏠 Home & Lifestyle (হোম ও লাইফস্টাইল)" },
@@ -114,6 +114,7 @@ export default function AdminProductsPage() {
       const res = await fetchProducts({
         category: cat !== "all" ? cat : undefined,
         search: q || undefined,
+        forceRefresh: true,
       });
       if (res && res.products && Array.isArray(res.products)) {
         setProducts(res.products);
@@ -172,7 +173,7 @@ export default function AdminProductsPage() {
       sellPrice: String(prod.sellPrice || ""),
       originalPrice: String(prod.originalPrice || ""),
       discountPercent: disc > 0 ? String(disc) : "",
-      stock: String(prod.stock || "50"),
+      stock: prod.stock !== undefined && prod.stock !== null ? String(prod.stock) : "50",
       description: prod.description || "",
       images: prodImages,
       isOffer: prod.isOffer || false,
@@ -342,19 +343,33 @@ export default function AdminProductsPage() {
       return;
     }
 
+    const parsedSellPrice = Number(formData.sellPrice) || 0;
+    const parsedOriginalPrice =
+      formData.originalPrice.trim() !== ""
+        ? Number(formData.originalPrice) || parsedSellPrice
+        : parsedSellPrice;
+    const parsedStock =
+      formData.stock.trim() === ""
+        ? 0
+        : Math.max(0, Number(formData.stock) || 0);
+
     const payload = {
       name: formData.name.trim(),
       category: formData.category,
       subCategory: formData.subCategory.trim(),
       buyPrice: Number(formData.buyPrice) || 0,
-      sellPrice: Number(formData.sellPrice) || 0,
-      originalPrice: Number(formData.originalPrice) || Number(formData.sellPrice) || 0,
-      stock: Number(formData.stock) || 50,
+      sellPrice: parsedSellPrice,
+      originalPrice: parsedOriginalPrice,
+      stock: parsedStock,
+      inStock: parsedStock > 0,
       description: formData.description.trim() || formData.name.trim(),
       images: formData.images,
       isOffer: formData.isOffer,
-      offerBadge: formData.offerBadge.trim(),
-      offerEndTime: formData.isOffer && formData.offerEndTime ? new Date(formData.offerEndTime).toISOString() : undefined,
+      offerBadge: formData.isOffer ? formData.offerBadge.trim() : "",
+      offerEndTime:
+        formData.isOffer && formData.offerEndTime
+          ? new Date(formData.offerEndTime).toISOString()
+          : null,
     };
 
     try {
@@ -370,28 +385,30 @@ export default function AdminProductsPage() {
           const updated: Product = res.product || {
             ...editingProduct,
             ...payload,
+            offerEndTime: payload.offerEndTime ?? undefined,
             updatedAt: new Date().toISOString(),
           };
           setProducts((prev) =>
             prev.map((p) => (p._id === editingProduct._id ? updated : p))
           );
-        } else if (res.product) {
-          const newProd: Product = res.product;
-          // Immediately insert new product at the beginning of the list
-          setProducts((prev) => [
-            newProd,
-            ...prev.filter((p) => p._id !== newProd._id),
-          ]);
+          setIsModalOpen(false);
+          setMessage("");
+          await loadProductsList(categoryFilter, search, true);
+        } else {
+          if (res.product) {
+            const newProd: Product = res.product;
+            setProducts((prev) => [
+              newProd,
+              ...prev.filter((p) => p._id !== newProd._id),
+            ]);
+          }
+          // Reset filter and search so new product is guaranteed visible immediately
+          setCategoryFilter("all");
+          setSearch("");
+          setIsModalOpen(false);
+          setMessage("");
+          await loadProductsList("all", "", true);
         }
-
-        // Reset filter and search so new product is guaranteed visible immediately
-        setCategoryFilter("all");
-        setSearch("");
-        setIsModalOpen(false);
-        setMessage("");
-
-        // Silently sync from database in background
-        await loadProductsList("all", "", true);
       } else {
         alert(res?.message || "পণ্য সংরক্ষণ করা সম্ভব হয়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।");
       }

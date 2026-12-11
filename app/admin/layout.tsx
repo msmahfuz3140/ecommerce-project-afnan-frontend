@@ -95,8 +95,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       icon: Gift,
     },
     {
-      name: "অ্যাকাউন্ট ও পাসওয়ার্ড",
-      subName: "Change Email & Password",
+      name: "সেটিংস ও Meta Pixel",
+      subName: "Account, Delivery & Pixel",
       href: "/admin/settings",
       icon: KeyRound,
     },

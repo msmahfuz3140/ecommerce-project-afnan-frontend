@@ -4,10 +4,7 @@ import {
   getProductById,
   getOffersData,
   createMockOrderRecord,
-  trackMockOrderRecord,
   trackMockOrders,
-  getAllProducts,
-  ProductItem,
 } from "./mockData";
 
 export const LIVE_BACKEND_API = "https://ecommerce-project-afnan-backend.vercel.app/api";
@@ -56,6 +53,95 @@ const authHeaders = (isFormData: boolean = false) => {
   return headers;
 };
 
+// ==================== CLIENT-SIDE CACHE & DEDUPLICATION ====================
+
+interface CacheEntry<T> {
+  data: T;
+  timestamp: number;
+  version: string;
+}
+
+const CLIENT_CACHE_TTL_MS = 30_000; // 30s in-memory cache for snappy navigation
+const CACHE_VERSION_KEY = "gaxinmart_cache_version";
+
+const apiCache = new Map<string, CacheEntry<any>>();
+const inFlightRequests = new Map<string, Promise<any>>();
+
+const getCacheVersion = (): string => {
+  if (typeof window === "undefined") return "0";
+  return localStorage.getItem(CACHE_VERSION_KEY) || "0";
+};
+
+export const invalidateStorefrontCache = (paths: string[] = [], tags: string[] = []) => {
+  apiCache.clear();
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(CACHE_VERSION_KEY, String(Date.now()));
+    } catch {
+      // ignore
+    }
+    // Revalidate Next.js server/ISR cache in background
+    fetch("/api/revalidate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paths, tags }),
+    }).catch(() => {});
+  }
+};
+
+async function safeParseJson(res: Response): Promise<any> {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { success: false, message: `Server returned status ${res.status}` };
+  }
+}
+
+function dedupedFetch<T>(
+  cacheKey: string,
+  fetcher: () => Promise<T>,
+  options: { forceRefresh?: boolean; ttlMs?: number } = {}
+): Promise<T> {
+  const { forceRefresh = false, ttlMs = CLIENT_CACHE_TTL_MS } = options;
+  const currentVersion = getCacheVersion();
+
+  if (!forceRefresh && typeof window !== "undefined") {
+    const cached = apiCache.get(cacheKey);
+    if (
+      cached &&
+      cached.version === currentVersion &&
+      Date.now() - cached.timestamp < ttlMs
+    ) {
+      return Promise.resolve(cached.data);
+    }
+  }
+
+  const existing = inFlightRequests.get(cacheKey);
+  if (existing && !forceRefresh) {
+    return existing;
+  }
+
+  const promise = fetcher()
+    .then((data) => {
+      if (typeof window !== "undefined") {
+        apiCache.set(cacheKey, {
+          data,
+          timestamp: Date.now(),
+          version: getCacheVersion(),
+        });
+      }
+      return data;
+    })
+    .finally(() => {
+      inFlightRequests.delete(cacheKey);
+    });
+
+  inFlightRequests.set(cacheKey, promise);
+  return promise;
+}
+
 // ==================== STOREFRONT APIs ====================
 
 export const fetchProducts = async (
@@ -65,6 +151,7 @@ export const fetchProducts = async (
     isOffer?: boolean;
     sort?: string;
     limit?: number;
+    forceRefresh?: boolean;
   } = {}
 ) => {
   const baseUrl = getApiBaseUrl();
@@ -74,104 +161,147 @@ export const fetchProducts = async (
   if (params.isOffer) query.append("isOffer", "true");
   if (params.sort) query.append("sort", params.sort);
   query.append("limit", String(params.limit || 100));
-  query.append("_t", String(Date.now()));
 
-  try {
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  const cacheKey = `products:${query.toString()}`;
 
-    const res = await fetch(`${baseUrl}/products?${query.toString()}`, {
-      cache: "no-store",
-      headers: authHeaders(),
-      signal: controller ? controller.signal : undefined,
-    });
-
-    if (timeoutId) clearTimeout(timeoutId);
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && Array.isArray(data.products)) {
-        return data;
-      }
-    }
-    throw new Error(`Empty or failed remote response (Status ${res.status})`);
-  } catch (error) {
-    console.warn("Using fallback products due to API response:", error);
-    // Graceful fallback to GAXIN MART mock data
-    const isAdmin = Boolean(getAdminToken());
-    const fallbackList = isAdmin ? getAdminProducts(params) : getPublicProducts(params);
-
-    return {
-      success: true,
-      products: fallbackList,
-      count: fallbackList.length,
-      total: fallbackList.length,
-      source: "fallback",
-    };
+  if (params.forceRefresh) {
+    query.append("_t", String(Date.now()));
   }
+
+  return dedupedFetch(
+    cacheKey,
+    async () => {
+      try {
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 7000) : null;
+
+        const isServer = typeof window === "undefined";
+        const fetchOptions: RequestInit = {
+          headers: authHeaders(),
+          signal: controller ? controller.signal : undefined,
+          cache: params.forceRefresh || isServer ? "no-store" : "default",
+        };
+
+        const res = await fetch(`${baseUrl}/products?${query.toString()}`, fetchOptions);
+        if (timeoutId) clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.success && Array.isArray(data.products)) {
+            return data;
+          }
+        }
+        throw new Error(`Empty or failed remote response (Status ${res.status})`);
+      } catch (error) {
+        console.warn("Using fallback products due to API response:", error);
+        const isAdmin = Boolean(getAdminToken());
+        const fallbackList = isAdmin ? getAdminProducts(params) : getPublicProducts(params);
+
+        return {
+          success: true,
+          products: fallbackList,
+          count: fallbackList.length,
+          total: fallbackList.length,
+          source: "fallback",
+        };
+      }
+    },
+    { forceRefresh: params.forceRefresh }
+  );
 };
 
-export const fetchProduct = async (identifier: string) => {
+export const fetchProduct = async (identifier: string, forceRefresh = false) => {
   const baseUrl = getApiBaseUrl();
-  try {
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  const cacheKey = `product:${identifier}`;
 
-    const res = await fetch(`${baseUrl}/products/${identifier}`, {
-      cache: "no-store",
-      headers: authHeaders(),
-      signal: controller ? controller.signal : undefined,
-    });
+  return dedupedFetch(
+    cacheKey,
+    async () => {
+      try {
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 7000) : null;
 
-    if (timeoutId) clearTimeout(timeoutId);
+        const isServer = typeof window === "undefined";
+        const fetchOptions: RequestInit & { next?: { revalidate?: number; tags?: string[] } } = {
+          headers: authHeaders(),
+          signal: controller ? controller.signal : undefined,
+          ...(forceRefresh
+            ? { cache: "no-store" }
+            : isServer
+            ? { next: { revalidate: 30, tags: ["products", `product-${identifier}`] } }
+            : { cache: "default" }),
+        };
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.product) {
-        return data;
+        const res = await fetch(
+          `${baseUrl}/products/${encodeURIComponent(identifier)}${forceRefresh ? `?_t=${Date.now()}` : ""}`,
+          fetchOptions
+        );
+
+        if (timeoutId) clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.success && data.product) {
+            return data;
+          }
+        }
+        throw new Error("Failed remote fetch");
+      } catch {
+        const isAdmin = Boolean(getAdminToken());
+        const prod = getProductById(identifier, isAdmin);
+        return {
+          success: Boolean(prod),
+          product: prod,
+          source: "fallback",
+        };
       }
-    }
-    throw new Error("Failed remote fetch");
-  } catch (error) {
-    const isAdmin = Boolean(getAdminToken());
-    const prod = getProductById(identifier, isAdmin);
-    return {
-      success: Boolean(prod),
-      product: prod,
-      source: "fallback",
-    };
-  }
+    },
+    { forceRefresh }
+  );
 };
 
-export const fetchActiveOffers = async () => {
+export const fetchActiveOffers = async (forceRefresh = false) => {
   const baseUrl = getApiBaseUrl();
-  try {
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
 
-    const res = await fetch(`${baseUrl}/offers/active`, {
-      cache: "no-store",
-      signal: controller ? controller.signal : undefined,
-    });
+  return dedupedFetch(
+    "offers:active",
+    async () => {
+      try {
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 6000) : null;
 
-    if (timeoutId) clearTimeout(timeoutId);
+        const isServer = typeof window === "undefined";
+        const fetchOptions: RequestInit & { next?: { revalidate?: number; tags?: string[] } } = {
+          signal: controller ? controller.signal : undefined,
+          ...(forceRefresh
+            ? { cache: "no-store" }
+            : isServer
+            ? { next: { revalidate: 60, tags: ["offers"] } }
+            : { cache: "default" }),
+        };
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data && (data.banners?.length > 0 || data.notices?.length > 0)) {
-        return data;
+        const res = await fetch(`${baseUrl}/offers/active`, fetchOptions);
+        if (timeoutId) clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data && (data.banners?.length > 0 || data.notices?.length > 0)) {
+            return data;
+          }
+        }
+        throw new Error("Failed remote offers");
+      } catch {
+        const offers = getOffersData();
+        return {
+          success: true,
+          banners: offers.banners,
+          notices: offers.notices,
+          source: "fallback",
+        };
       }
-    }
-    throw new Error("Failed remote offers");
-  } catch (error) {
-    const offers = getOffersData();
-    return {
-      success: true,
-      banners: offers.banners,
-      notices: offers.notices,
-      source: "fallback",
-    };
-  }
+    },
+    { forceRefresh, ttlMs: 60_000 }
+  );
 };
 
 export const createOrder = async (orderData: {
@@ -179,6 +309,7 @@ export const createOrder = async (orderData: {
   phone: string;
   address: string;
   city: string;
+  deliveryCharge?: number;
   note?: string;
   items: Array<{ productId: string; quantity: number }>;
 }) => {
@@ -200,7 +331,7 @@ export const createOrder = async (orderData: {
       return await res.json();
     }
     throw new Error("Remote order submission failed");
-  } catch (error) {
+  } catch {
     const order = createMockOrderRecord(orderData);
     return {
       success: true,
@@ -224,7 +355,7 @@ export const trackOrder = async (query: string) => {
 
   try {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 4000) : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
 
     const res = await fetch(`${baseUrl}/orders/track/${encodeURIComponent(cleanQ)}`, {
       signal: controller ? controller.signal : undefined,
@@ -234,7 +365,7 @@ export const trackOrder = async (query: string) => {
 
     if (res.ok) {
       const data = await res.json();
-      if (data && (Array.isArray(data.orders) && data.orders.length > 0 || data.order)) {
+      if (data && ((Array.isArray(data.orders) && data.orders.length > 0) || data.order)) {
         const orders = Array.isArray(data.orders) && data.orders.length > 0 ? data.orders : [data.order];
         return {
           success: true,
@@ -244,8 +375,7 @@ export const trackOrder = async (query: string) => {
       }
     }
     throw new Error("Remote order track failed");
-  } catch (error) {
-    // Client & fallback search (matches local storage and demo orders)
+  } catch {
     const orders = trackMockOrders(cleanQ);
     if (orders && orders.length > 0) {
       return {
@@ -277,7 +407,7 @@ export const adminLogin = async (credentials: { email: string; password: string 
       return await res.json();
     }
     throw new Error("Network or server failure");
-  } catch (error) {
+  } catch {
     const email = credentials.email.toLowerCase().trim();
     const pw = credentials.password;
     if (
@@ -317,7 +447,7 @@ export const adminGetOrders = async (params: { status?: string; search?: string 
     });
     if (res.ok) return await res.json();
     throw new Error("Failed remote orders");
-  } catch (error) {
+  } catch {
     let list = [];
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("gaxinmart_orders");
@@ -340,7 +470,7 @@ export const adminGetOrderById = async (id: string) => {
     });
     if (res.ok) return await res.json();
     throw new Error("Failed remote order");
-  } catch (error) {
+  } catch {
     let found = null;
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("gaxinmart_orders");
@@ -363,7 +493,7 @@ export const adminUpdateOrderStatus = async (id: string, status: string, note?: 
     });
     if (res.ok) return await res.json();
     throw new Error("Failed remote update status");
-  } catch (error) {
+  } catch {
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("gaxinmart_orders");
       if (stored) {
@@ -394,7 +524,7 @@ export const adminGetAnalytics = async (range: string = "7days") => {
     });
     if (res.ok) return await res.json();
     throw new Error("Failed remote analytics");
-  } catch (error) {
+  } catch {
     return {
       success: true,
       summary: {
@@ -417,8 +547,12 @@ export const adminCreateProduct = async (productData: any) => {
       headers: authHeaders(),
       body: JSON.stringify(productData),
     });
-    const data = await res.json();
+    const data = await safeParseJson(res);
+    if (res.status === 401) {
+      return { success: false, message: "সেশন শেষ হয়েছে। অনুগ্রহ করে পুনরায় অ্যাডমিন লগইন করুন।" };
+    }
     if (res.ok && data.success) {
+      invalidateStorefrontCache(["/"], ["products"]);
       return data;
     }
     return { success: false, message: data.message || "পণ্য তৈরি করতে ব্যর্থ হয়েছে।" };
@@ -430,14 +564,22 @@ export const adminCreateProduct = async (productData: any) => {
 
 export const adminUpdateProduct = async (id: string, productData: any) => {
   const baseUrl = getApiBaseUrl();
+  const cleanId = encodeURIComponent(id.trim());
   try {
-    const res = await fetch(`${baseUrl}/products/${encodeURIComponent(id.trim())}`, {
+    const res = await fetch(`${baseUrl}/products/${cleanId}`, {
       method: "PUT",
       headers: authHeaders(),
       body: JSON.stringify(productData),
     });
-    const data = await res.json();
+    const data = await safeParseJson(res);
+    if (res.status === 401) {
+      return { success: false, message: "সেশন শেষ হয়েছে। অনুগ্রহ করে পুনরায় অ্যাডমিন লগইন করুন।" };
+    }
     if (res.ok && data.success) {
+      const slug = data.product?.slug;
+      const paths = ["/", `/product/${id}`];
+      if (slug) paths.push(`/product/${slug}`);
+      invalidateStorefrontCache(paths, ["products", `product-${id}`]);
       return data;
     }
     return { success: false, message: data.message || "পণ্য আপডেট করতে ব্যর্থ হয়েছে।" };
@@ -454,8 +596,12 @@ export const adminDeleteProduct = async (id: string) => {
       method: "DELETE",
       headers: authHeaders(),
     });
-    const data = await res.json();
+    const data = await safeParseJson(res);
+    if (res.status === 401) {
+      return { success: false, message: "সেশন শেষ হয়েছে। অনুগ্রহ করে পুনরায় অ্যাডমিন লগইন করুন।" };
+    }
     if (res.ok && data.success) {
+      invalidateStorefrontCache(["/"], ["products", `product-${id}`]);
       return data;
     }
     return { success: false, message: data.message || "পণ্য ডিলিট করতে ব্যর্থ হয়েছে।" };
@@ -474,7 +620,7 @@ export const adminGetOffers = async () => {
     });
     if (res.ok) return await res.json();
     throw new Error("Failed remote offers");
-  } catch (error) {
+  } catch {
     const data = getOffersData();
     return {
       success: true,
@@ -490,7 +636,11 @@ export const adminCreateOffer = async (offerData: any) => {
     headers: authHeaders(),
     body: JSON.stringify(offerData),
   });
-  return await res.json();
+  const data = await safeParseJson(res);
+  if (res.ok && data.success) {
+    invalidateStorefrontCache(["/"], ["offers"]);
+  }
+  return data;
 };
 
 export const adminUpdateOffer = async (id: string, offerData: any) => {
@@ -500,7 +650,11 @@ export const adminUpdateOffer = async (id: string, offerData: any) => {
     headers: authHeaders(),
     body: JSON.stringify(offerData),
   });
-  return await res.json();
+  const data = await safeParseJson(res);
+  if (res.ok && data.success) {
+    invalidateStorefrontCache(["/"], ["offers"]);
+  }
+  return data;
 };
 
 export const adminDeleteOffer = async (id: string) => {
@@ -510,8 +664,9 @@ export const adminDeleteOffer = async (id: string) => {
       method: "DELETE",
       headers: authHeaders(),
     });
-    const data = await res.json();
+    const data = await safeParseJson(res);
     if (res.ok && data.success) {
+      invalidateStorefrontCache(["/"], ["offers"]);
       return data;
     }
     return { success: false, message: data.message || "অফার মুছে ফেলতে ব্যর্থ হয়েছে।" };
@@ -545,7 +700,6 @@ export const adminUploadMedia = async (file: File) => {
     throw new Error(`Remote upload failed with status ${res.status}`);
   } catch (error) {
     console.warn("Upload fallback to base64:", error);
-    // Convert to Base64 Data URL fallback so image upload always works in browser
     return new Promise((resolve) => {
       const reader = new FileReader();
       reader.onloadend = () => {
@@ -592,26 +746,32 @@ export interface DeliverySettings {
 
 export const fetchDeliverySettings = async (): Promise<DeliverySettings> => {
   const baseUrl = getApiBaseUrl();
-  try {
-    const res = await fetch(`${baseUrl}/settings/delivery`, { cache: "no-store" });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.deliverySettings) {
-        return {
-          dhaka: Number(data.deliverySettings.dhaka) || 70,
-          nearDhaka: Number(data.deliverySettings.nearDhaka) || 100,
-          outsideDhaka: Number(data.deliverySettings.outsideDhaka) || 130,
-        };
+  return dedupedFetch(
+    "settings:delivery",
+    async () => {
+      try {
+        const res = await fetch(`${baseUrl}/settings/delivery`, { cache: "default" });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.deliverySettings) {
+            return {
+              dhaka: Number(data.deliverySettings.dhaka) || 70,
+              nearDhaka: Number(data.deliverySettings.nearDhaka) || 100,
+              outsideDhaka: Number(data.deliverySettings.outsideDhaka) || 130,
+            };
+          }
+        }
+      } catch (err) {
+        console.warn("Using fallback delivery settings:", err);
       }
-    }
-  } catch (err) {
-    console.warn("Using fallback delivery settings:", err);
-  }
-  return {
-    dhaka: 70,
-    nearDhaka: 100,
-    outsideDhaka: 130,
-  };
+      return {
+        dhaka: 70,
+        nearDhaka: 100,
+        outsideDhaka: 130,
+      };
+    },
+    { ttlMs: 120_000 }
+  );
 };
 
 export const adminUpdateDeliverySettings = async (settings: DeliverySettings) => {
@@ -621,7 +781,94 @@ export const adminUpdateDeliverySettings = async (settings: DeliverySettings) =>
     headers: authHeaders(),
     body: JSON.stringify(settings),
   });
-  return await res.json();
+  const data = await safeParseJson(res);
+  if (res.ok && data.success) {
+    invalidateStorefrontCache([], ["settings"]);
+  }
+  return data;
 };
 
+// ==================== META PIXEL SETTINGS APIs ====================
 
+export interface MetaPixelSettings {
+  pixelId: string;
+  enabled: boolean;
+  updatedAt?: string;
+}
+
+const PIXEL_LOCAL_KEY = "gaxinmart_meta_pixel_config";
+
+export const fetchPixelSettings = async (forceRefresh = false): Promise<MetaPixelSettings> => {
+  return dedupedFetch(
+    "settings:pixel",
+    async () => {
+      try {
+        const res = await fetch("/api/pixel", {
+          cache: forceRefresh ? "no-store" : "default",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.pixelSettings) {
+            const cfg: MetaPixelSettings = {
+              pixelId: String(data.pixelSettings.pixelId || "").trim(),
+              enabled: Boolean(data.pixelSettings.enabled),
+              updatedAt: data.pixelSettings.updatedAt,
+            };
+            if (typeof window !== "undefined" && cfg.pixelId) {
+              try {
+                localStorage.setItem(PIXEL_LOCAL_KEY, JSON.stringify(cfg));
+              } catch {
+                // ignore
+              }
+            }
+            return cfg;
+          }
+        }
+      } catch {
+        // fallback below
+      }
+
+      if (typeof window !== "undefined") {
+        try {
+          const stored = localStorage.getItem(PIXEL_LOCAL_KEY);
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            return {
+              pixelId: String(parsed.pixelId || "").trim(),
+              enabled: Boolean(parsed.enabled),
+              updatedAt: parsed.updatedAt,
+            };
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      return { pixelId: "", enabled: false };
+    },
+    { forceRefresh, ttlMs: 60_000 }
+  );
+};
+
+export const adminUpdatePixelSettings = async (settings: MetaPixelSettings) => {
+  const res = await fetch("/api/pixel", {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(settings),
+  });
+  const data = await safeParseJson(res);
+  if (res.ok && data.success) {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(PIXEL_LOCAL_KEY, JSON.stringify(data.pixelSettings));
+        window.dispatchEvent(
+          new CustomEvent("gaxinmart-pixel-updated", { detail: data.pixelSettings })
+        );
+      } catch {
+        // ignore
+      }
+    }
+    invalidateStorefrontCache([], ["pixel"]);
+  }
+  return data;
+};

@@ -159,11 +159,11 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ banners }) => {
               {/* Background Image */}
               <div className="absolute inset-0">
                 <Image
-                  src={getOptimizedCloudinaryUrl(banner.bannerImage) || "https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=1600&q=80"}
+                  src={getOptimizedCloudinaryUrl(banner.bannerImage, 1400) || "https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=1600&q=80"}
                   alt={banner.title}
                   fill
                   priority={idx === 0}
-                  loading={idx === 0 ? undefined : "lazy"}
+                  loading={idx === 0 ? "eager" : "lazy"}
                   sizes="100vw"
                   className="object-cover opacity-60 group-hover:scale-105 transition-transform duration-1000"
                 />
