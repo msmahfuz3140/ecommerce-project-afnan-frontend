@@ -46,8 +46,8 @@ export const CashOnDeliveryModal: React.FC = () => {
     note: "",
   });
 
-  const [rates, setRates] = useState({ dhaka: 70, nearDhaka: 100, outsideDhaka: 130 });
-  const [selectedZone, setSelectedZone] = useState<"dhaka" | "near_dhaka" | "outside_dhaka">("dhaka");
+  const [rates, setRates] = useState({ dhaka: 70, nearDhaka: 100, outsideDhaka: 130, fastDelivery: 140 });
+  const [selectedZone, setSelectedZone] = useState<"dhaka" | "near_dhaka" | "outside_dhaka" | "fast_delivery">("dhaka");
   const [deliveryCharge, setDeliveryCharge] = useState(70);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -71,6 +71,8 @@ export const CashOnDeliveryModal: React.FC = () => {
           setDeliveryCharge(res.dhaka);
         } else if (selectedZone === "near_dhaka") {
           setDeliveryCharge(res.nearDhaka);
+        } else if (selectedZone === "fast_delivery") {
+          setDeliveryCharge(res.fastDelivery);
         } else {
           setDeliveryCharge(res.outsideDhaka);
         }
@@ -88,7 +90,7 @@ export const CashOnDeliveryModal: React.FC = () => {
     }
   };
 
-  const handleZoneSelect = (zone: "dhaka" | "near_dhaka" | "outside_dhaka") => {
+  const handleZoneSelect = (zone: "dhaka" | "near_dhaka" | "outside_dhaka" | "fast_delivery") => {
     setSelectedZone(zone);
     if (zone === "dhaka") {
       setFormData((prev) => ({ ...prev, city: "Dhaka (ঢাকা সিটির ভেতরে)" }));
@@ -96,6 +98,9 @@ export const CashOnDeliveryModal: React.FC = () => {
     } else if (zone === "near_dhaka") {
       setFormData((prev) => ({ ...prev, city: "Near Dhaka (সাভার, গাজীপুর, নারায়ণগঞ্জ)" }));
       setDeliveryCharge(rates.nearDhaka);
+    } else if (zone === "fast_delivery") {
+      setFormData((prev) => ({ ...prev, city: "Fast Delivery (ঢাকার ভেতরে ৪ ঘণ্টায় নিজস্ব কুরিয়ার)" }));
+      setDeliveryCharge(rates.fastDelivery);
     } else {
       setFormData((prev) => ({ ...prev, city: "Outside Dhaka (ঢাকার বাইরে সারা বাংলাদেশ)" }));
       setDeliveryCharge(rates.outsideDhaka);
@@ -140,6 +145,7 @@ export const CashOnDeliveryModal: React.FC = () => {
         address: formData.address.trim(),
         city: formData.city,
         deliveryCharge,
+        deliveryType: selectedZone,
         note: formData.note.trim(),
         items: checkoutItems.map((item) => ({
           productId: item.product._id,
@@ -399,9 +405,9 @@ export const CashOnDeliveryModal: React.FC = () => {
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
                     <span>ডেলিভারি এরিয়া (Delivery Zone)</span>
-                    <span className="text-[10px] text-slate-400 font-normal">৩টি জোনের যেকোনো একটি নির্বাচন করুন</span>
+                    <span className="text-[10px] text-slate-400 font-normal">৪টি অপশনের যেকোনো একটি নির্বাচন করুন</span>
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] sm:text-xs">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] sm:text-xs">
                     {/* Zone 1: Inside Dhaka */}
                     <button
                       type="button"
@@ -442,6 +448,23 @@ export const CashOnDeliveryModal: React.FC = () => {
                     >
                       <p className="truncate font-black">ঢাকার বাইরে</p>
                       <p className="text-[10px] font-semibold text-slate-500 mt-0.5">চার্জ: ৳{rates.outsideDhaka}</p>
+                    </button>
+
+                    {/* Zone 4: Fast Delivery (Inside Dhaka, 4 hours) */}
+                    <button
+                      type="button"
+                      onClick={() => handleZoneSelect("fast_delivery")}
+                      className={`p-2.5 rounded-xl border text-left font-bold transition-all cursor-pointer ${
+                        selectedZone === "fast_delivery"
+                          ? "border-emerald-600 bg-emerald-50 text-emerald-700 shadow-xs"
+                          : "border-emerald-200 hover:border-emerald-400 text-slate-700 bg-emerald-50/30"
+                      }`}
+                    >
+                      <p className="truncate font-black flex items-center gap-1">
+                        ফাস্ট ডেলিভারি
+                        <span className="text-[8px] bg-emerald-600 text-white px-1 py-0.5 rounded-full">৪ ঘণ্টা</span>
+                      </p>
+                      <p className="text-[10px] font-semibold text-emerald-700 mt-0.5">চার্জ: ৳{rates.fastDelivery}</p>
                     </button>
                   </div>
                 </div>

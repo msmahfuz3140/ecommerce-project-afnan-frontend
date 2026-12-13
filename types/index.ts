@@ -40,6 +40,7 @@ export interface Order {
   address: string;
   city: string;
   note?: string;
+  deliveryType?: "dhaka" | "near_dhaka" | "outside_dhaka" | "fast_delivery";
   items: OrderItem[];
   subtotal: number;
   deliveryCharge: number;

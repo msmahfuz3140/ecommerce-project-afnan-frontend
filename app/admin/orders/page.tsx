@@ -440,6 +440,11 @@ export default function AdminOrdersPage() {
                       <MapPin className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                       <span>{selectedOrder.address}, {selectedOrder.city}</span>
                     </p>
+                    {selectedOrder.deliveryType === "fast_delivery" && (
+                      <p className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-800 text-[10px] font-bold">
+                        ⚡ ফাস্ট ডেলিভারি (ঢাকার ভেতরে ৪ ঘণ্টা)
+                      </p>
+                    )}
                     {selectedOrder.note && (
                       <p className="p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
                         <strong>নোট:</strong> {selectedOrder.note}

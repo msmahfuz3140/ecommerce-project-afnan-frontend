@@ -619,7 +619,7 @@ export function ProductDetailsClient({
                 <div className="p-2 rounded-xl bg-slate-50 border border-slate-100">
                   <Truck className="w-5 h-5 text-blue-600 mx-auto mb-1" />
                   <p className="text-[10px] font-bold text-slate-800">দ্রুত ডেলিভারি</p>
-                  <p className="text-[9px] text-slate-400">ঢাকা ৳৭০, বাইরে ৳১৩০</p>
+                  <p className="text-[9px] text-slate-400">ঢাকায় ৪ ঘণ্টায় ফাস্ট ডেলিভারি</p>
                 </div>
                 <div className="p-2 rounded-xl bg-slate-50 border border-slate-100">
                   <RotateCcw className="w-5 h-5 text-amber-600 mx-auto mb-1" />

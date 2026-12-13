@@ -44,11 +44,12 @@ export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Delivery Charges State (3 Options: Dhaka, Near Dhaka, Outside Dhaka)
+  // Delivery Charges State (4 Options: Dhaka, Near Dhaka, Outside Dhaka, Fast Delivery)
   const [deliverySettings, setDeliverySettings] = useState({
     dhaka: 70,
     nearDhaka: 100,
     outsideDhaka: 130,
+    fastDelivery: 140,
   });
   const [loadingDelivery, setLoadingDelivery] = useState(false);
   const [deliveryMessage, setDeliveryMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -198,12 +199,13 @@ export default function AdminSettingsPage() {
         dhaka: Number(deliverySettings.dhaka) || 0,
         nearDhaka: Number(deliverySettings.nearDhaka) || 0,
         outsideDhaka: Number(deliverySettings.outsideDhaka) || 0,
+        fastDelivery: Number(deliverySettings.fastDelivery) || 0,
       });
 
       if (res && res.success) {
         setDeliveryMessage({
           type: "success",
-          text: res.message || "৩টি এরিয়ার ডেলিভারি চার্জ সফলভাবে ডাটাবেজে আপডেট করা হয়েছে!",
+          text: res.message || "৪টি এরিয়ার ডেলিভারি চার্জ সফলভাবে ডাটাবেজে আপডেট করা হয়েছে!",
         });
       } else {
         setDeliveryMessage({
@@ -483,7 +485,7 @@ export default function AdminSettingsPage() {
         )}
       </div>
 
-      {/* ================= DELIVERY CHARGE SETTINGS (3 ZONES) ================= */}
+      {/* ================= DELIVERY CHARGE SETTINGS (4 ZONES) ================= */}
       <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
@@ -492,7 +494,7 @@ export default function AdminSettingsPage() {
             </div>
             <div>
               <h3 className="text-sm font-black text-slate-900">ডেলিভারি চার্জ কনফিগারেশন (Delivery Zones)</h3>
-              <p className="text-[11px] text-slate-500">৩টি নির্দিষ্ট জোনের জন্য ইচ্ছামতো ডেলিভারি চার্জ নির্ধারণ করুন</p>
+              <p className="text-[11px] text-slate-500">৪টি জোনের জন্য ইচ্ছামতো ডেলিভারি চার্জ নির্ধারণ করুন (ফাস্ট ডেলিভারি সহ)</p>
             </div>
           </div>
           <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
@@ -518,7 +520,7 @@ export default function AdminSettingsPage() {
         )}
 
         <form onSubmit={handleSaveDelivery} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Zone 1: Dhaka */}
             <div className="p-3.5 rounded-xl border-2 border-slate-200 bg-slate-50/50 space-y-2">
               <div className="flex items-center justify-between">
@@ -575,6 +577,26 @@ export default function AdminSettingsPage() {
                   value={deliverySettings.outsideDhaka}
                   onChange={(e) => setDeliverySettings({ ...deliverySettings, outsideDhaka: Number(e.target.value) })}
                   className="w-full pl-7 pr-3 py-2 rounded-lg border border-rose-300 text-sm font-black text-slate-900 bg-white focus:border-[#df2d4d] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Zone 4: Fast Delivery (Inside Dhaka, 4 hours, own courier) */}
+            <div className="p-3.5 rounded-xl border-2 border-emerald-300 bg-emerald-50/40 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-slate-800">৪. ফাস্ট ডেলিভারি</span>
+                <span className="text-[10px] text-emerald-700 font-bold">(4 Hours)</span>
+              </div>
+              <p className="text-[10px] text-slate-500">ঢাকার ভেতরে নিজস্ব কুরিয়ারে ৪ ঘণ্টায় ডেলিভারি</p>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-xs text-slate-500">৳</span>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={deliverySettings.fastDelivery}
+                  onChange={(e) => setDeliverySettings({ ...deliverySettings, fastDelivery: Number(e.target.value) })}
+                  className="w-full pl-7 pr-3 py-2 rounded-lg border border-emerald-400 text-sm font-black text-slate-900 bg-white focus:border-[#df2d4d] focus:outline-none"
                 />
               </div>
             </div>

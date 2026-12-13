@@ -564,6 +564,107 @@ export const adminCreateProduct = async (productData: any) => {
   }
 };
 
+export interface ImportedProductPreview {
+  name: string;
+  description: string;
+  category: string;
+  subCategory?: string;
+  buyPrice: number;
+  sellPrice: number;
+  originalPrice: number;
+  stock: number;
+  images: string[];
+  specifications: Record<string, string>;
+  externalId?: string;
+  sourceHost?: string;
+}
+
+export interface ImportPreviewResponse {
+  success: boolean;
+  message?: string;
+  sourceUrl?: string;
+  sourceHost?: string;
+  total?: number;
+  valid?: number;
+  skipped?: number;
+  truncated?: boolean;
+  products?: ImportedProductPreview[];
+}
+
+export const adminPreviewImportProducts = async (
+  source: string,
+  options?: { headers?: string; category?: string }
+): Promise<ImportPreviewResponse> => {
+  const baseUrl = getApiBaseUrl();
+  try {
+    const res = await fetch(`${baseUrl}/products/import/preview`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({
+        source,
+        headers: options?.headers || undefined,
+        category: options?.category || undefined,
+      }),
+    });
+    const data = await safeParseJson(res);
+    if (res.status === 401) {
+      return { success: false, message: "সেশন শেষ হয়েছে। অনুগ্রহ করে পুনরায় অ্যাডমিন লগইন করুন।" };
+    }
+    if (res.ok && data.success) {
+      return {
+        success: true,
+        sourceUrl: data.sourceUrl,
+        sourceHost: data.sourceHost,
+        total: data.total,
+        valid: data.valid,
+        skipped: data.skipped,
+        truncated: data.truncated,
+        products: Array.isArray(data.products) ? data.products : [],
+      };
+    }
+    return { success: false, message: data.message || "API প্রিভিউ আনা সম্ভব হয়নি।" };
+  } catch (error: unknown) {
+    console.error("Preview import products failed:", error);
+    return {
+      success: false,
+      message: error instanceof Error && error.message ? error.message : "সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।",
+    };
+  }
+};
+
+export const adminImportProducts = async (
+  products: ImportedProductPreview[],
+  options?: { sourceUrl?: string; category?: string }
+) => {
+  const baseUrl = getApiBaseUrl();
+  try {
+    const res = await fetch(`${baseUrl}/products/import`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({
+        products,
+        sourceUrl: options?.sourceUrl || undefined,
+        category: options?.category || undefined,
+      }),
+    });
+    const data = await safeParseJson(res);
+    if (res.status === 401) {
+      return { success: false, message: "সেশন শেষ হয়েছে। অনুগ্রহ করে পুনরায় অ্যাডমিন লগইন করুন।" };
+    }
+    if (res.ok && data.success) {
+      invalidateStorefrontCache(["/"], ["products"]);
+      return data;
+    }
+    return { success: false, message: data.message || "পণ্য ইমপোর্ট করা সম্ভব হয়নি।" };
+  } catch (error: unknown) {
+    console.error("Import products failed:", error);
+    return {
+      success: false,
+      message: error instanceof Error && error.message ? error.message : "সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।",
+    };
+  }
+};
+
 export const adminUpdateProduct = async (id: string, productData: any) => {
   const baseUrl = getApiBaseUrl();
   const cleanId = encodeURIComponent(id.trim());
@@ -744,6 +845,8 @@ export interface DeliverySettings {
   dhaka: number;
   nearDhaka: number;
   outsideDhaka: number;
+  /** Inside Dhaka express delivery in 4 hours (own courier). */
+  fastDelivery: number;
 }
 
 export const fetchDeliverySettings = async (): Promise<DeliverySettings> => {
@@ -760,6 +863,10 @@ export const fetchDeliverySettings = async (): Promise<DeliverySettings> => {
               dhaka: Number(data.deliverySettings.dhaka) || 70,
               nearDhaka: Number(data.deliverySettings.nearDhaka) || 100,
               outsideDhaka: Number(data.deliverySettings.outsideDhaka) || 130,
+              fastDelivery:
+                data.deliverySettings.fastDelivery === undefined
+                  ? 140
+                  : Math.max(0, Number(data.deliverySettings.fastDelivery) || 0),
             };
           }
         }
@@ -770,6 +877,7 @@ export const fetchDeliverySettings = async (): Promise<DeliverySettings> => {
         dhaka: 70,
         nearDhaka: 100,
         outsideDhaka: 130,
+        fastDelivery: 140,
       };
     },
     { ttlMs: 120_000 }

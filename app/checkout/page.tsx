@@ -60,8 +60,8 @@ function CheckoutContent() {
     note: "",
   });
 
-  const [rates, setRates] = useState({ dhaka: 70, nearDhaka: 100, outsideDhaka: 130 });
-  const [selectedZone, setSelectedZone] = useState<"dhaka" | "near_dhaka" | "outside_dhaka">("dhaka");
+  const [rates, setRates] = useState({ dhaka: 70, nearDhaka: 100, outsideDhaka: 130, fastDelivery: 140 });
+  const [selectedZone, setSelectedZone] = useState<"dhaka" | "near_dhaka" | "outside_dhaka" | "fast_delivery">("dhaka");
   const [deliveryCharge, setDeliveryCharge] = useState(70);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -76,6 +76,8 @@ function CheckoutContent() {
           setDeliveryCharge(res.dhaka);
         } else if (selectedZone === "near_dhaka") {
           setDeliveryCharge(res.nearDhaka);
+        } else if (selectedZone === "fast_delivery") {
+          setDeliveryCharge(res.fastDelivery);
         } else {
           setDeliveryCharge(res.outsideDhaka);
         }
@@ -164,8 +166,8 @@ function CheckoutContent() {
     }
   };
 
-  // Handle Area Change (3 Zones)
-  const handleAreaChange = (zone: "dhaka" | "near_dhaka" | "outside_dhaka") => {
+  // Handle Area Change (4 Zones)
+  const handleAreaChange = (zone: "dhaka" | "near_dhaka" | "outside_dhaka" | "fast_delivery") => {
     setSelectedZone(zone);
     if (zone === "dhaka") {
       setFormData((prev) => ({ ...prev, city: "Dhaka (Inside Dhaka)" }));
@@ -173,6 +175,9 @@ function CheckoutContent() {
     } else if (zone === "near_dhaka") {
       setFormData((prev) => ({ ...prev, city: "Near Dhaka (সাভার, গাজীপুর, নারায়ণগঞ্জ)" }));
       setDeliveryCharge(rates.nearDhaka);
+    } else if (zone === "fast_delivery") {
+      setFormData((prev) => ({ ...prev, city: "Fast Delivery (ঢাকার ভেতরে ৪ ঘণ্টায় নিজস্ব কুরিয়ার)" }));
+      setDeliveryCharge(rates.fastDelivery);
     } else {
       setFormData((prev) => ({ ...prev, city: "Outside Dhaka (ঢাকার বাইরে সারা বাংলাদেশ)" }));
       setDeliveryCharge(rates.outsideDhaka);
@@ -225,6 +230,7 @@ function CheckoutContent() {
         address: formData.address.trim(),
         city: formData.city,
         deliveryCharge,
+        deliveryType: selectedZone,
         note: formData.note.trim(),
         items: items.map((i) => ({
           productId: i.product._id,
@@ -546,7 +552,17 @@ function CheckoutContent() {
                   <span className="font-bold text-slate-800">৳{subtotal.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
-                  <span>ডেলিভারি চার্জ ({formData.city.includes("Inside") ? "ঢাকা সিটির ভেতরে" : "ঢাকার বাইরে"}):</span>
+                  <span>
+                    ডেলিভারি চার্জ (
+                    {selectedZone === "dhaka"
+                      ? "ঢাকা সিটির ভেতরে"
+                      : selectedZone === "near_dhaka"
+                      ? "ঢাকার আশেপাশে"
+                      : selectedZone === "fast_delivery"
+                      ? "ফাস্ট ডেলিভারি (৪ ঘণ্টা)"
+                      : "ঢাকার বাইরে"}
+                    ):
+                  </span>
                   <span className="font-bold text-slate-800">৳{deliveryCharge}</span>
                 </div>
                 <div className="flex justify-between text-sm sm:text-base font-black text-slate-900 pt-2 border-t border-slate-200">
@@ -619,9 +635,9 @@ function CheckoutContent() {
                     <span>
                       ডেলিভারি এলাকা নির্বাচন করুন <span className="text-rose-500">*</span>
                     </span>
-                    <span className="text-[10px] text-slate-400 font-normal">৩টি জোনের যেকোনো একটি বেছে নিন</span>
+                    <span className="text-[10px] text-slate-400 font-normal">৪টি ডেলিভারি অপশনের যেকোনো একটি বেছে নিন</span>
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                     {/* Zone 1: Inside Dhaka */}
                     <label
                       onClick={() => handleAreaChange("dhaka")}
@@ -695,6 +711,34 @@ function CheckoutContent() {
                         </div>
                       </div>
                       <span className="font-mono font-black text-xs text-[#df2d4d]">৳{rates.outsideDhaka}</span>
+                    </label>
+
+                    {/* Zone 4: Fast Delivery (Inside Dhaka, 4 hours) */}
+                    <label
+                      onClick={() => handleAreaChange("fast_delivery")}
+                      className={`p-3 rounded-2xl border-2 cursor-pointer transition-all flex items-center justify-between ${
+                        selectedZone === "fast_delivery"
+                          ? "border-emerald-500 bg-emerald-50/50 text-slate-900 shadow-xs"
+                          : "border-emerald-200 hover:border-emerald-400 text-slate-700 bg-emerald-50/20"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="delivery_area"
+                          checked={selectedZone === "fast_delivery"}
+                          onChange={() => handleAreaChange("fast_delivery")}
+                          className="accent-emerald-600 w-4 h-4 cursor-pointer"
+                        />
+                        <div>
+                          <span className="text-xs font-bold flex items-center gap-1">
+                            ফাস্ট ডেলিভারি
+                            <span className="text-[8px] font-black bg-emerald-600 text-white px-1.5 py-0.5 rounded-full">৪ ঘণ্টা</span>
+                          </span>
+                          <span className="text-[10px] text-emerald-700">ঢাকার ভেতরে নিজস্ব কুরিয়ার</span>
+                        </div>
+                      </div>
+                      <span className="font-mono font-black text-xs text-emerald-700">৳{rates.fastDelivery}</span>
                     </label>
                   </div>
                 </div>

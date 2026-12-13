@@ -21,6 +21,8 @@ import {
   Calendar,
   Image as ImageIcon,
   Star,
+  Download,
+  Link2,
 } from "lucide-react";
 import {
   fetchProducts,
@@ -28,6 +30,9 @@ import {
   adminUpdateProduct,
   adminDeleteProduct,
   adminUploadMedia,
+  adminPreviewImportProducts,
+  adminImportProducts,
+  ImportedProductPreview,
 } from "@/lib/api";
 import { compressImageFile, getOptimizedCloudinaryUrl } from "@/lib/imageOptimizer";
 import { Product } from "@/types";
@@ -57,6 +62,18 @@ export default function AdminProductsPage() {
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Product API Import State
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [importSource, setImportSource] = useState("");
+  const [importCategory, setImportCategory] = useState("");
+  const [importPreview, setImportPreview] = useState<ImportedProductPreview[]>([]);
+  const [importSelected, setImportSelected] = useState<Record<number, boolean>>({});
+  const [importLoading, setImportLoading] = useState(false);
+  const [importSubmitting, setImportSubmitting] = useState(false);
+  const [importMessage, setImportMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
+  const [importSourceUrl, setImportSourceUrl] = useState("");
+  const [importMeta, setImportMeta] = useState<{ total?: number; skipped?: number; host?: string }>({});
 
   const formatForDateTimeInput = (dateStr?: string) => {
     if (!dateStr) return "";
@@ -448,11 +465,121 @@ export default function AdminProductsPage() {
     }
   };
 
+  // ================= PRODUCT API IMPORT HANDLERS =================
+  const openImportModal = () => {
+    setImportSource("");
+    setImportCategory("");
+    setImportPreview([]);
+    setImportSelected({});
+    setImportMessage(null);
+    setImportSourceUrl("");
+    setImportMeta({});
+    setIsImportOpen(true);
+  };
+
+  const handlePreviewImport = async () => {
+    if (!importSource.trim()) {
+      setImportMessage({ type: "error", text: "অনুগ্রহ করে API URL অথবা API ব্যবহারের example code পেস্ট করুন।" });
+      return;
+    }
+
+    setImportLoading(true);
+    setImportMessage(null);
+    setImportPreview([]);
+    setImportSelected({});
+    setImportMeta({});
+
+    try {
+      const res = await adminPreviewImportProducts(importSource.trim(), {
+        category: importCategory || undefined,
+      });
+
+      if (res.success && res.products && res.products.length > 0) {
+        const selected: Record<number, boolean> = {};
+        res.products.forEach((_, index) => {
+          selected[index] = true;
+        });
+        setImportPreview(res.products);
+        setImportSelected(selected);
+        setImportSourceUrl(res.sourceUrl || "");
+        setImportMeta({ total: res.total, skipped: res.skipped, host: res.sourceHost });
+        setImportMessage({
+          type: "success",
+          text: `${res.products.length}টি পণ্য পাওয়া গেছে${res.sourceHost ? ` (${res.sourceHost})` : ""}। নিচের তালিকা যাচাই করে ইমপোর্ট নিশ্চিত করুন।`,
+        });
+      } else {
+        setImportMessage({ type: "error", text: res.message || "API থেকে কোনো পণ্য পাওয়া যায়নি।" });
+      }
+    } catch (err: unknown) {
+      setImportMessage({
+        type: "error",
+        text: err instanceof Error && err.message ? err.message : "API প্রিভিউ আনা সম্ভব হয়নি।",
+      });
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const toggleImportProduct = (index: number) => {
+    setImportSelected((prev) => ({ ...prev, [index]: !prev[index] }));
+  };
+
+  const handleToggleAllImportProducts = () => {
+    const selectedCount = Object.values(importSelected).filter(Boolean).length;
+    const next: Record<number, boolean> = {};
+    importPreview.forEach((_, index) => {
+      next[index] = selectedCount < importPreview.length;
+    });
+    setImportSelected(next);
+  };
+
+  const handleConfirmImport = async () => {
+    const selectedProducts = importPreview.filter((_, index) => importSelected[index]);
+    if (selectedProducts.length === 0) {
+      setImportMessage({ type: "error", text: "ইমপোর্ট করার জন্য অন্তত একটি পণ্য নির্বাচন করুন।" });
+      return;
+    }
+
+    setImportSubmitting(true);
+    setImportMessage(null);
+
+    try {
+      const res = await adminImportProducts(selectedProducts, {
+        sourceUrl: importSourceUrl || undefined,
+        category: importCategory || undefined,
+      });
+
+      if (res.success) {
+        setImportMessage({
+          type: "success",
+          text: res.message || `${res.imported || 0}টি পণ্য সফলভাবে ইমপোর্ট হয়েছে।`,
+        });
+        setImportPreview([]);
+        setImportSelected({});
+        setCategoryFilter("all");
+        setSearch("");
+        setImportSubmitting(false);
+        // Refresh the list in the background so the success message is shown immediately.
+        void loadProductsList("all", "", true);
+      } else {
+        setImportMessage({ type: "error", text: res.message || "পণ্য ইমপোর্ট করা সম্ভব হয়নি।" });
+      }
+    } catch (err: unknown) {
+      setImportMessage({
+        type: "error",
+        text: err instanceof Error && err.message ? err.message : "পণ্য ইমপোর্ট করতে সমস্যা হয়েছে।",
+      });
+    } finally {
+      setImportSubmitting(false);
+    }
+  };
+
   // Profit calculation for the form
   const formBuy = Number(formData.buyPrice) || 0;
   const formSell = Number(formData.sellPrice) || 0;
   const formProfit = formSell - formBuy;
   const formMargin = formSell > 0 ? Math.round((formProfit / formSell) * 100) : 0;
+  const selectedImportCount = importPreview.filter((_, index) => importSelected[index]).length;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -468,13 +595,22 @@ export default function AdminProductsPage() {
           </p>
         </div>
 
-        <button
-          onClick={openAddModal}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#df2d4d] to-[#fe4c6c] hover:from-[#b1001f] hover:to-[#df2d4d] text-white text-xs sm:text-sm font-bold shadow-md shadow-rose-500/20 active:scale-97 transition-all shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>নতুন পণ্য যোগ করুন</span>
-        </button>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 w-full sm:w-auto">
+          <button
+            onClick={openImportModal}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-800 text-xs sm:text-sm font-bold shadow-sm active:scale-97 transition-all cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>API থেকে পণ্য ইমপোর্ট</span>
+          </button>
+          <button
+            onClick={openAddModal}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#df2d4d] to-[#fe4c6c] hover:from-[#b1001f] hover:to-[#df2d4d] text-white text-xs sm:text-sm font-bold shadow-md shadow-rose-500/20 active:scale-97 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>নতুন পণ্য যোগ করুন</span>
+          </button>
+        </div>
       </div>
 
       {/* Privacy Notice Banner */}
@@ -1203,6 +1339,206 @@ export default function AdminProductsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= PRODUCT API IMPORT MODAL ================= */}
+      {isImportOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
+          <div className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[94vh] flex flex-col">
+            {/* Header */}
+            <div className="bg-gradient-to-r from-slate-900 to-slate-700 text-white p-4 sm:p-5 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center">
+                  <Download className="w-5 h-5 text-emerald-300" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-black tracking-tight">API থেকে পণ্য ইমপোর্ট</h2>
+                  <p className="text-[10px] text-slate-300">রিসেলিং / সাপ্লায়ার API-র পণ্য সরাসরি আপনার ওয়েবসাইটে যোগ করুন</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsImportOpen(false)}
+                className="p-1.5 rounded-full hover:bg-white/20 text-white transition-colors cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto">
+              <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900 flex items-start gap-2">
+                <Link2 className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">কীভাবে ব্যবহার করবেন?</p>
+                  <p className="text-indigo-800/90 mt-0.5">
+                    সাপ্লায়ার/রিসেলিং সাইট থেকে দেওয়া API URL অথবা তাদের example code (fetch/axios) এখানে পেস্ট করুন।
+                    URL-সহ Authorization/Bearer টোকেন থাকলে সেটিও স্বয়ংক্রিয়ভাবে পড়া হবে। শুধুমাত্র JSON রেসপন্স দেয় এমন GET API সমর্থিত।
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  API URL অথবা Example Code <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={5}
+                  value={importSource}
+                  onChange={(e) => setImportSource(e.target.value)}
+                  placeholder={`https://supplier-api.com/api/products\n\nঅথবা:\nfetch("https://supplier-api.com/api/products", {\n  headers: { "Authorization": "Bearer YOUR_API_KEY" }\n})`}
+                  className="w-full px-3.5 py-3 rounded-2xl border-2 border-slate-200 focus:border-[#df2d4d] focus:outline-none text-xs text-slate-900 font-mono resize-y bg-slate-50/50"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    ক্যাটাগরি (ঐচ্ছিক)
+                  </label>
+                  <select
+                    value={importCategory}
+                    onChange={(e) => setImportCategory(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900 bg-white focus:border-[#df2d4d] focus:outline-none"
+                  >
+                    <option value="">অটো (API থেকে যেভাবে আসে)</option>
+                    {ADMIN_CATEGORIES.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handlePreviewImport}
+                  disabled={importLoading || !importSource.trim()}
+                  className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {importLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                  <span>{importLoading ? "API থেকে আনা হচ্ছে..." : "প্রিভিউ দেখুন"}</span>
+                </button>
+              </div>
+
+              {importMessage && (
+                <div
+                  className={`p-3 rounded-xl flex items-start gap-2 text-xs font-semibold ${
+                    importMessage.type === "success"
+                      ? "bg-emerald-50 border border-emerald-200 text-emerald-800"
+                      : importMessage.type === "info"
+                      ? "bg-sky-50 border border-sky-200 text-sky-800"
+                      : "bg-rose-50 border border-rose-200 text-rose-800"
+                  }`}
+                >
+                  {importMessage.type === "success" ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <X className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{importMessage.text}</span>
+                </div>
+              )}
+
+              {importPreview.length > 0 && (
+                <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="bg-slate-100 px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="font-bold text-slate-800">
+                      প্রিভিউ: {importPreview.length}টি পণ্য
+                      {importMeta.total !== undefined && importMeta.total > importPreview.length && (
+                        <span className="text-[10px] font-semibold text-slate-500 ml-1">
+                          (মোট {importMeta.total}টি পাওয়া গেছে)
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleAllImportProducts}
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[10px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      {selectedImportCount === importPreview.length ? "সব বাদ দিন" : "সব নির্বাচন করুন"}
+                    </button>
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                    {importPreview.map((product, index) => {
+                      const isSelected = Boolean(importSelected[index]);
+                      return (
+                        <label
+                          key={`${product.externalId || product.name}-${index}`}
+                          className={`flex items-center gap-2.5 p-2.5 cursor-pointer transition-colors ${
+                            isSelected ? "bg-rose-50/40" : "bg-white hover:bg-slate-50"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleImportProduct(index)}
+                            className="accent-[#df2d4d] w-4 h-4 shrink-0 cursor-pointer"
+                          />
+                          <div className="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
+                            {product.images?.[0] ? (
+                              <Image
+                                src={product.images[0]}
+                                alt={product.name}
+                                width={44}
+                                height={44}
+                                unoptimized
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <ImageIcon className="w-5 h-5 text-slate-300" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[11px] sm:text-xs font-bold text-slate-900 line-clamp-1">{product.name}</p>
+                            <p className="text-[10px] text-slate-500 line-clamp-1">
+                              {product.category || "others"} • স্টক: {product.stock}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-xs font-black text-emerald-700">৳{product.sellPrice.toLocaleString()}</p>
+                            {product.originalPrice > product.sellPrice && (
+                              <p className="text-[10px] text-slate-400 line-through">৳{product.originalPrice.toLocaleString()}</p>
+                            )}
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="p-3.5 sm:p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[10px] sm:text-[11px] text-slate-500 font-semibold">
+                {importPreview.length > 0
+                  ? `${selectedImportCount}টি পণ্য নির্বাচিত`
+                  : "আগে API প্রিভিউ দেখুন"}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsImportOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-white cursor-pointer"
+                >
+                  বন্ধ করুন
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmImport}
+                  disabled={importSubmitting || selectedImportCount === 0}
+                  className="px-4 py-2 rounded-xl bg-[#df2d4d] hover:bg-[#b1001f] text-white text-xs font-bold shadow-md transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {importSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                  <span>{importSubmitting ? "ইমপোর্ট হচ্ছে..." : `ইমপোর্ট করুন (${selectedImportCount})`}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
