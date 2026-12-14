@@ -1,12 +1,8 @@
-import {
-  getPublicProducts,
-  getAdminProducts,
-  getProductById,
-  getOffersData,
-  createMockOrderRecord,
-  trackMockOrders,
-} from "./mockData";
 import type { PixelAnalyticsResponse } from "@/types";
+
+// The offline fallback catalogue is only needed when the API is unreachable.
+// It is imported lazily so its ~17KB never enters the first client bundle.
+const loadMockData = () => import("./mockData");
 
 export const LIVE_BACKEND_API = "https://ecommerce-project-afnan-backend.vercel.app/api";
 export const DEFAULT_META_PIXEL_ID = "1689586256235575";
@@ -204,6 +200,7 @@ export const fetchProducts = async (
         throw new Error(`Empty or failed remote response (Status ${res.status})`);
       } catch (error) {
         console.warn("Using fallback products due to API response:", error);
+        const { getPublicProducts, getAdminProducts } = await loadMockData();
         const isAdmin = Boolean(getAdminToken());
         const fallbackList = isAdmin ? getAdminProducts(params) : getPublicProducts(params);
 
@@ -257,6 +254,7 @@ export const fetchProduct = async (identifier: string, forceRefresh = false) => 
         }
         throw new Error("Failed remote fetch");
       } catch {
+        const { getProductById } = await loadMockData();
         const isAdmin = Boolean(getAdminToken());
         const prod = getProductById(identifier, isAdmin);
         return {
@@ -301,6 +299,7 @@ export const fetchActiveOffers = async (forceRefresh = false) => {
         }
         throw new Error("Failed remote offers");
       } catch {
+        const { getOffersData } = await loadMockData();
         const offers = getOffersData();
         return {
           success: true,
@@ -342,6 +341,7 @@ export const createOrder = async (orderData: {
     }
     throw new Error("Remote order submission failed");
   } catch {
+    const { createMockOrderRecord } = await loadMockData();
     const order = createMockOrderRecord(orderData);
     return {
       success: true,
@@ -386,6 +386,7 @@ export const trackOrder = async (query: string) => {
     }
     throw new Error("Remote order track failed");
   } catch {
+    const { trackMockOrders } = await loadMockData();
     const orders = trackMockOrders(cleanQ);
     if (orders && orders.length > 0) {
       return {
@@ -732,6 +733,7 @@ export const adminGetOffers = async () => {
     if (res.ok) return await res.json();
     throw new Error("Failed remote offers");
   } catch {
+    const { getOffersData } = await loadMockData();
     const data = getOffersData();
     return {
       success: true,

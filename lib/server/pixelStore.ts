@@ -87,6 +87,11 @@ const loadOnce = async (): Promise<StoreShape> => {
 };
 
 const persist = async (store: StoreShape): Promise<void> => {
+  // Vercel's filesystem is read-only and per-instance. Serialising the whole
+  // event list on every tracking hit only burns CPU, so keep the events in
+  // memory there and let the Express API be the durable store.
+  if (process.env.VERCEL) return;
+
   const write = async () => {
     try {
       await fs.mkdir(DATA_DIR, { recursive: true });
