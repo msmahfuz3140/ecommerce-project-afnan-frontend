@@ -31,6 +31,7 @@ export async function GET(
       return NextResponse.json(data, {
         status: 200,
         headers: {
+          Vary: "Authorization",
           "Cache-Control": forceFresh
             ? "no-store, no-cache, must-revalidate"
             : "public, s-maxage=30, stale-while-revalidate=120",

@@ -30,6 +30,19 @@ const nextConfig: NextConfig = {
     if (process.env.NODE_ENV === "production") {
       baseHeaders.push(
         {
+          // The storefront home page renders no per-user data (cart/auth live
+          // entirely in the browser), so it is safe to share a short-lived
+          // edge cache. This keeps repeat visits off the serverless function
+          // and matches the 30s freshness the page already declares.
+          source: "/",
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "public, s-maxage=30, stale-while-revalidate=300",
+            },
+          ],
+        },
+        {
           source: "/_next/static/:path*",
           headers: [
             {

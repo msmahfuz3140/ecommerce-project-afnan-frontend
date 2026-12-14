@@ -15,7 +15,10 @@ export async function GET(request: NextRequest) {
     }
 
     const res = await fetch(`${LIVE_BACKEND_API}/products?${searchParams.toString()}`, {
-      cache: "no-store",
+      // Anonymous catalogue reads are shared; admin/forced reads bypass caches.
+      ...(forceFresh
+        ? { cache: "no-store" as const }
+        : { next: { revalidate: 30, tags: ["products"] } }),
       headers,
     });
 
@@ -24,6 +27,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(data, {
         status: 200,
         headers: {
+          Vary: "Authorization",
           "Cache-Control": forceFresh
             ? "no-store, no-cache, must-revalidate, proxy-revalidate"
             : "public, s-maxage=30, stale-while-revalidate=120",

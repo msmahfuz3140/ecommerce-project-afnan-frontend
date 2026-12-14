@@ -178,10 +178,18 @@ export const fetchProducts = async (
         const timeoutId = controller ? setTimeout(() => controller.abort(), 7000) : null;
 
         const isServer = typeof window === "undefined";
-        const fetchOptions: RequestInit = {
+        const fetchOptions: RequestInit & { next?: { revalidate?: number; tags?: string[] } } = {
           headers: authHeaders(),
           signal: controller ? controller.signal : undefined,
-          cache: params.forceRefresh || isServer ? "no-store" : "default",
+          // Admin refreshes must always hit the live backend. Anonymous
+          // storefront reads are shared, so keep them in the Next data cache
+          // for the same 30s window the pages already declare and let
+          // revalidateTag("products") invalidate them after admin edits.
+          ...(params.forceRefresh
+            ? { cache: "no-store" as const }
+            : isServer
+            ? { next: { revalidate: 30, tags: ["products"] } }
+            : { cache: "default" as const }),
         };
 
         const res = await fetch(`${baseUrl}/products?${query.toString()}`, fetchOptions);

@@ -5,6 +5,14 @@ import { ProductDetailsClient } from "@/components/product/ProductDetailsClient"
 
 export const revalidate = 30;
 
+// Dynamic segments are rendered on demand unless they are declared here. An
+// empty list keeps the build fast and lets each product page become an ISR
+// entry on its first visit (30s freshness) instead of re-rendering on every
+// request. Admin edits still invalidate it through revalidatePath/revalidateTag.
+export function generateStaticParams() {
+  return [];
+}
+
 export async function generateMetadata({
   params,
 }: {
